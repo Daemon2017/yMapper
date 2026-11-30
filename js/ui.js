@@ -123,7 +123,8 @@ function drawLayers(dataList, action, caption, isGrouped) {
                     const levelDisplay = typeof data.level === 'number' ? `${data.level.toFixed(2)}%` : data.level;
                     const factDisplay = Number.isInteger(data.actual_branches) ? data.actual_branches : data.actual_branches.toFixed(1);
                     const rarefactionLine = (data.rarefaction_n !== undefined && data.rarefaction_n !== null) ? `<b>Rarefaction (n):</b> ${data.rarefaction_n}<br/>` : '';
-                    const expectedLine = (data.expected_s !== undefined && data.expected_s !== null) ? `<b>Branches (Expected):</b> ${data.expected_s.toFixed(2)}<br/>` : '';
+                    const stdStr = (data.expected_s_std !== undefined && data.expected_s_std !== null) ? ` ± ${data.expected_s_std.toFixed(2)}` : '';
+                    const expectedLine = (data.expected_s !== undefined && data.expected_s !== null) ? `<b>Branches (Expected):</b> ${data.expected_s.toFixed(2)}${stdStr}<br/>` : '';
                     tooltipText = `
                         <b>Level:</b> ${levelDisplay}<br/>
                         <b>Vavilov Score:</b> ${data.vavilov_score.toFixed(2)}<br/>

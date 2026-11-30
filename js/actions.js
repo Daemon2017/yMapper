@@ -137,6 +137,7 @@ async function show(action) {
         const caption = isGrouped ? 'level' : 'snps';
         drawLayers(dataList, action, caption, isGrouped);
         document.getElementById(STATE_LABEL_ELEMENT_ID).innerText = OK_STATE_TEXT;
+        lastAction = action;
         updateUrlParams(action);
     } catch (error) {
         document.getElementById(STATE_LABEL_ELEMENT_ID).innerText = SERVER_ERROR_TEXT;
@@ -150,6 +151,13 @@ function clearAll() {
     clearHexagons();
     clearSets();
     clearPoints();
+    const activeTab = document.querySelector('.tab-btn.active');
+    if (activeTab) {
+        if (activeTab.getAttribute('onclick').includes('macro-view')) lastAction = 'Max';
+        else if (activeTab.getAttribute('onclick').includes('geo-search')) lastAction = 'Filtering';
+        else lastAction = 'Geography';
+    }
+    updateUrlParams(lastAction);
     document.getElementById(STATE_LABEL_ELEMENT_ID).innerText = OK_STATE_TEXT;
 }
 
@@ -222,6 +230,7 @@ function switchMode(modeId) {
     let defaultAction = 'Geography';
     if (modeId === 'macro-view') defaultAction = 'Max';
     if (modeId === 'geo-search') defaultAction = 'Filtering';
+    lastAction = defaultAction;
     updateUrlParams(defaultAction);
 }
 

@@ -97,3 +97,4 @@ let includedToSetACentroids = [];
 let includedToSetBCentroids = [];
 
 let isUiVisible = true;
+let lastAction = 'Geography';

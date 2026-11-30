@@ -86,19 +86,26 @@ def process_max_centroids(response, group):
 def _rarefied_richness(counts, n_sub):
     N = sum(counts)
     if N < n_sub:
-        return None
+        return None, None
     if n_sub <= 1:
-        return 1.0
+        return 1.0, 0.0
     log_denom = math.lgamma(N + 1) - math.lgamma(N - n_sub + 1)
-    expected_s = 0.0
-    for n_i in counts:
-        if N - n_i < n_sub:
-            prob_absent = 0.0
-        else:
-            log_num = math.lgamma(N - n_i + 1) - math.lgamma(N - n_i - n_sub + 1)
-            prob_absent = math.exp(log_num - log_denom)
-        expected_s += (1.0 - prob_absent)
-    return expected_s
+
+    def prob_none(removed):
+        if N - removed < n_sub:
+            return 0.0
+        log_num = math.lgamma(N - removed + 1) - math.lgamma(N - removed - n_sub + 1)
+        return math.exp(log_num - log_denom)
+
+    p = [prob_none(n_i) for n_i in counts]
+    expected_s = sum(1.0 - pi for pi in p)
+    var_s = sum(pi * (1.0 - pi) for pi in p)
+    k = len(counts)
+    for i in range(k):
+        for j in range(i + 1, k):
+            p_ij = prob_none(counts[i] + counts[j])
+            var_s += 2.0 * (p_ij - p[i] * p[j])
+    return expected_s, max(0.0, var_s)
 
 
 def calculate_homeland(response, use_stats=False):
@@ -123,7 +130,9 @@ def calculate_homeland(response, use_stats=False):
         if df.empty:
             return []
 
-        df['expected_s'] = df['counts_list'].apply(lambda c: _rarefied_richness(c, n_sub))
+        stats = df['counts_list'].apply(lambda c: _rarefied_richness(c, n_sub))
+        df['expected_s'] = stats.apply(lambda x: x[0])
+        df['expected_s_var'] = stats.apply(lambda x: x[1])
         df['vavilov_score'] = np.log1p(df['expected_s'])
         df['rarefaction_n'] = n_sub
     else:
@@ -146,11 +155,14 @@ def calculate_homeland(response, use_stats=False):
     if use_stats:
         agg_dict['rarefaction_n'] = 'first'
         agg_dict['expected_s'] = 'mean'
+        agg_dict['expected_s_var'] = 'mean'
 
     df = df.groupby('level') \
         .agg(agg_dict).reset_index() \
         .rename(columns={'h3_index': 'centroids'}) \
         .sort_values(by='level', ascending=False)
+    if use_stats:
+        df['expected_s_std'] = np.sqrt(df['expected_s_var'])
     records = df.to_dict(orient='records')
     return _collapse_overflow_to_others(records, label_key='level')
 
@@ -228,4 +240,6 @@ def _collapse_overflow_to_others(records, label_key='level', other_label='Others
         other_entry['rarefaction_n'] = overflow[0]['rarefaction_n']
     if 'expected_s' in overflow[0] and overflow[0]['expected_s'] is not None:
         other_entry['expected_s'] = float(np.mean([x['expected_s'] for x in overflow]))
+    if 'expected_s_var' in overflow[0] and overflow[0]['expected_s_var'] is not None:
+        other_entry['expected_s_std'] = math.sqrt(float(np.mean([x['expected_s_var'] for x in overflow])))
     return top_99 + [other_entry]

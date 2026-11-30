@@ -55,7 +55,7 @@ function updateUrlParams(currentAction) {
     }
     params.set('grid', document.getElementById(GRID_SIZE_SELECT_ELEMENT_ID).value);
     params.set('group', document.getElementById(GLOBAL_GROUP_SELECT_ELEMENT_ID).value);
-    let action = currentAction;
+    let action = currentAction || lastAction;
     if (!action) {
         const activeTab = document.querySelector('.tab-btn.active');
         if (activeTab) {
