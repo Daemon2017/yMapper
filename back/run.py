@@ -18,7 +18,7 @@ def get_list():
     print(f'Processing GET /list...')
     response = db.select_list()
     if not response:
-        return jsonify([]), 200
+        return jsonify(), 200
     return jsonify(response)
 
 
@@ -30,7 +30,7 @@ def get_parent():
     print(f'Processing GET /parent for snp={snp}...')
     response = db.select_parent(snp)
     if not response:
-        return jsonify([]), 200
+        return jsonify(), 200
     return jsonify(response)
 
 
@@ -44,7 +44,7 @@ def get_centroids_geography_route():
     print(f'Processing GET /centroids/geography for snps={snps}, size={size}, confirmed={is_confirmed}...')
     response = db.select_centroids_geography(snps, size, is_confirmed)
     if not response:
-        return jsonify([]), 200
+        return jsonify(), 200
 
     return jsonify(utils.process_centroids(response, group_mode=False))
 
@@ -61,7 +61,7 @@ def get_centroids_dispersion():
         f'Processing GET /centroids/dispersion for snps={snps}, size={size}, group_mode={group_mode}, confirmed={is_confirmed}...')
     response = db.select_centroids_dispersion(snps, size, is_confirmed)
     if not response:
-        return jsonify([]), 200
+        return jsonify(), 200
     return jsonify(utils.process_centroids(response, group_mode))
 
 
@@ -71,14 +71,20 @@ def get_centroids_homeland():
     size = request.args.get('size')
     is_confirmed = get_bool_arg('is_confirmed')
     use_stats = get_bool_arg('use_stats', default='false')
+    try:
+        target_coverage = float(request.args.get('target_coverage', 0.90))
+        if not (0 < target_coverage <= 1.0):
+            target_coverage = 0.90
+    except ValueError:
+        target_coverage = 0.90
     if not all([snps, size]):
         return jsonify({"error": "Missing parameters"}), 400
     print(
-        f'Processing GET /centroids/homeland for snps={snps}, size={size}, confirmed={is_confirmed}, use_stats={use_stats}...')
+        f'Processing GET /centroids/homeland for snps={snps}, size={size}, confirmed={is_confirmed}, use_stats={use_stats}, target_coverage={target_coverage}...')
     response = db.select_homeland(snps, size, is_confirmed)
     if not response:
-        return jsonify([]), 200
-    return jsonify(utils.calculate_homeland(response, use_stats=use_stats))
+        return jsonify(), 200
+    return jsonify(utils.calculate_homeland(response, use_stats=use_stats, target_coverage=target_coverage))
 
 
 @app.route('/centroids/union', methods=['POST'])
@@ -92,7 +98,7 @@ def get_centroids_union():
     print(f'Processing POST /centroids/union for size={size}, group={group}, confirmed={is_confirmed}...')
     response = db.select_centroids_union(a_points, b_points, size, start, end, snp, exclude_snps, is_confirmed)
     if not response:
-        return jsonify([]), 200
+        return jsonify(), 200
     return jsonify(utils.process_centroids(response, group))
 
 
@@ -107,7 +113,7 @@ def get_centroids_subtraction():
     print(f'Processing POST /centroids/subtraction for size={size}, group={group}, confirmed={is_confirmed}...')
     response = db.select_centroids_subtraction(a_points, b_points, size, start, end, snp, exclude_snps, is_confirmed)
     if not response:
-        return jsonify([]), 200
+        return jsonify(), 200
     return jsonify(utils.process_centroids(response, group))
 
 
@@ -122,7 +128,7 @@ def get_centroids_intersection():
     print(f'Processing POST /centroids/intersection for size={size}, group={group}, confirmed={is_confirmed}...')
     response = db.select_centroids_intersection(a_points, b_points, size, start, end, snp, exclude_snps, is_confirmed)
     if not response:
-        return jsonify([]), 200
+        return jsonify(), 200
     return jsonify(utils.process_centroids(response, group))
 
 
@@ -137,7 +143,7 @@ def get_centroids_xor():
     print(f'Processing POST /centroids/xor for size={size}, group={group}, confirmed={is_confirmed}...')
     response = db.select_centroids_xor(a_points, b_points, size, start, end, snp, exclude_snps, is_confirmed)
     if not response:
-        return jsonify([]), 200
+        return jsonify(), 200
     return jsonify(utils.process_centroids(response, group))
 
 
@@ -154,7 +160,7 @@ def get_centroids_max():
     print(f'Processing GET /centroids/max for size={size}, group_mode={group_mode}, confirmed={is_confirmed}...')
     response = db.select_max(start, end, size, snps, is_confirmed)
     if not response:
-        return jsonify([]), 200
+        return jsonify(), 200
     return jsonify(utils.process_max_centroids(response, group_mode))
 
 
@@ -184,7 +190,7 @@ def get_centroids_depth():
     print(f'Processing GET /centroids/depth for snps={snps}, size={size},confirmed={is_confirmed}...')
     response = db.select_centroids_depth(snps, size, is_confirmed)
     if not response:
-        return jsonify([]), 200
+        return jsonify(), 200
     return jsonify(utils.process_centroids(response, group_mode='grouped'))
 
 

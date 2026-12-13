@@ -87,8 +87,12 @@ def _rarefied_richness(counts, n_sub):
     N = sum(counts)
     if N < n_sub:
         return None, None
-    if n_sub <= 1:
+    if n_sub <= 0:
+        return 0.0, 0.0
+    if n_sub == 1:
         return 1.0, 0.0
+    if n_sub == N:
+        return float(sum(1 for c in counts if c > 0)), 0.0
     log_denom = math.lgamma(N + 1) - math.lgamma(N - n_sub + 1)
 
     def prob_none(removed):
@@ -108,44 +112,132 @@ def _rarefied_richness(counts, n_sub):
     return expected_s, max(0.0, var_s)
 
 
-def calculate_homeland(response, use_stats=False):
+def _sample_coverage(counts):
+    N = sum(counts)
+    if N <= 1:
+        return 0.0
+    f1 = sum(1 for c in counts if c == 1)
+    if f1 == 0:
+        return 1.0
+    f2 = sum(1 for c in counts if c == 2)
+    denom = (N - 1) * f1 + 2 * f2
+    if denom == 0:
+        return 0.0
+    c_hat = 1.0 - (f1 / N) * (((N - 1) * f1) / denom)
+    return max(0.0, min(1.0, c_hat))
+
+
+def _expected_coverage_m(counts, m):
+    N = sum(counts)
+    if m <= 0 or N <= 0:
+        return 0.0
+    if m >= N:
+        return _sample_coverage(counts)
+    log_denom = math.lgamma(N) - math.lgamma(N - m)
+    missing_prob = 0.0
+    for c_j in counts:
+        if c_j <= 0:
+            continue
+        if N - c_j >= m:
+            log_num = math.lgamma(N - c_j + 1) - math.lgamma(N - c_j - m + 1)
+            ratio = math.exp(log_num - log_denom)
+            missing_prob += (c_j / N) * ratio
+    return max(0.0, min(1.0, 1.0 - missing_prob))
+
+
+def _coverage_based_rarefaction(counts, target_coverage=0.90):
+    N = sum(counts)
+    c_full = _sample_coverage(counts)
+    if N <= 1 or c_full < target_coverage:
+        return {
+            'sufficient': False,
+            'coverage': c_full,
+            'm_sub': None,
+            'expected_s': None,
+            'expected_s_var': None
+        }
+    prev_m = 0
+    prev_c = 0.0
+    chosen_m = N
+    chosen_c = c_full
+    for m in range(1, N + 1):
+        c_m = _expected_coverage_m(counts, m)
+        if c_m >= target_coverage:
+            chosen_m = m
+            chosen_c = c_m
+            break
+        prev_m = m
+        prev_c = c_m
+    if chosen_m == 1:
+        s1, v1 = _rarefied_richness(counts, 1)
+        frac = target_coverage / chosen_c if chosen_c > 0 else 1.0
+        m_interp = frac * 1.0
+        exp_s = frac * s1
+        var_s = (frac ** 2) * v1
+    elif chosen_c > prev_c:
+        frac = (target_coverage - prev_c) / (chosen_c - prev_c)
+        frac = max(0.0, min(1.0, frac))
+        s_prev, v_prev = _rarefied_richness(counts, prev_m)
+        s_curr, v_curr = _rarefied_richness(counts, chosen_m)
+        m_interp = prev_m + frac * (chosen_m - prev_m)
+        exp_s = s_prev + frac * (s_curr - s_prev)
+        var_s = v_prev + frac * (v_curr - v_prev)
+    else:
+        exp_s, var_s = _rarefied_richness(counts, chosen_m)
+        m_interp = float(chosen_m)
+    return {
+        'sufficient': True,
+        'coverage': float(target_coverage),
+        'm_sub': float(m_interp),
+        'expected_s': float(exp_s),
+        'expected_s_var': float(max(0.0, var_s))
+    }
+
+
+def calculate_homeland(response, use_stats=False, target_coverage=0.90):
     if not response:
         return []
     df = pd.DataFrame(response)
     df['actual_branches'] = df['sons_info'].str.len()
     df['min_dt'] = df['sons_info'].apply(lambda x: min(s['dt'] for s in x) if x else 0)
     df['tmrca_score'] = 1 / np.log1p(df['min_dt'] + 1)
-
+    insufficient_entry = None
     if use_stats:
         df['counts_list'] = df['sons_info'].apply(lambda x: [s.get('count', 1) for s in x])
-        df['total_n'] = df['counts_list'].apply(sum)
-
-        multi_n = df['total_n'][df['total_n'] >= 2]
-        if len(multi_n) > 0:
-            n_sub = max(2, int(np.floor(np.percentile(multi_n, 34))))
-        else:
-            n_sub = 1
-
-        df = df[df['total_n'] >= n_sub].copy()
+        cov_stats = df['counts_list'].apply(
+            lambda c: _coverage_based_rarefaction(c, target_coverage=target_coverage)
+        )
+        df['sufficient'] = cov_stats.apply(lambda x: x['sufficient'])
+        df['coverage'] = cov_stats.apply(lambda x: x['coverage'])
+        df['rarefaction_n'] = cov_stats.apply(lambda x: x['m_sub'])
+        df['expected_s'] = cov_stats.apply(lambda x: x['expected_s'])
+        df['expected_s_var'] = cov_stats.apply(lambda x: x['expected_s_var'])
+        df_insufficient = df[~df['sufficient']].copy()
+        if not df_insufficient.empty:
+            insufficient_entry = {
+                'level': 'Insufficient data',
+                'centroids': df_insufficient['h3_index'].tolist(),
+                'coverage': float(df_insufficient['coverage'].mean()),
+                'target_coverage': float(target_coverage),
+                'actual_branches': float(df_insufficient['actual_branches'].mean()),
+                'vavilov_score': None,
+                'tmrca_score': float(df_insufficient['tmrca_score'].mean()),
+                'rarefaction_n': None,
+                'expected_s': None,
+                'expected_s_std': None
+            }
+        df = df[df['sufficient']].copy()
         if df.empty:
-            return []
-
-        stats = df['counts_list'].apply(lambda c: _rarefied_richness(c, n_sub))
-        df['expected_s'] = stats.apply(lambda x: x[0])
-        df['expected_s_var'] = stats.apply(lambda x: x[1])
+            return [insufficient_entry] if insufficient_entry else []
         df['vavilov_score'] = np.log1p(df['expected_s'])
-        df['rarefaction_n'] = n_sub
     else:
         df['vavilov_score'] = np.log1p(df['actual_branches'])
         df['rarefaction_n'] = None
-
     df['total_score'] = df['vavilov_score'] * df['tmrca_score']
-
     max_score = df['total_score'].max()
     if max_score == 0:
-        return []
+        return [insufficient_entry] if insufficient_entry else []
     df['level'] = ((df['total_score'] / max_score) * 100).round(2)
-
     agg_dict = {
         'h3_index': list,
         'vavilov_score': 'mean',
@@ -153,18 +245,22 @@ def calculate_homeland(response, use_stats=False):
         'actual_branches': 'mean'
     }
     if use_stats:
-        agg_dict['rarefaction_n'] = 'first'
+        agg_dict['coverage'] = 'mean'
+        agg_dict['rarefaction_n'] = 'mean'
         agg_dict['expected_s'] = 'mean'
         agg_dict['expected_s_var'] = 'mean'
-
     df = df.groupby('level') \
         .agg(agg_dict).reset_index() \
         .rename(columns={'h3_index': 'centroids'}) \
         .sort_values(by='level', ascending=False)
     if use_stats:
         df['expected_s_std'] = np.sqrt(df['expected_s_var'])
+        df['target_coverage'] = float(target_coverage)
     records = df.to_dict(orient='records')
-    return _collapse_overflow_to_others(records, label_key='level')
+    records = _collapse_overflow_to_others(records, label_key='level')
+    if insufficient_entry:
+        records.append(insufficient_entry)
+    return records
 
 
 def process_correlation_centroids(response, group_mode):
@@ -199,7 +295,8 @@ def process_correlation_centroids(response, group_mode):
         for _, row in df_top_100.iterrows():
             for c in row['centroids']:
                 records.append({'snp': f"{row['snp']} (r={row['correlation']})", 'centroid': c})
-        if not records: return []
+        if not records:
+            return []
         comb_df = pd.DataFrame(records)
         comb_df = comb_df.groupby('centroid')['snp'].apply(lambda x: ", ".join(sorted(set(x)))).reset_index()
         comb_df = comb_df.groupby('snp')['centroid'].agg(list).reset_index() \
@@ -231,13 +328,17 @@ def _collapse_overflow_to_others(records, label_key='level', other_label='Others
         label_key: other_label,
         'centroids': other_centroids
     }
-    if 'vavilov_score' in overflow[0]:
+    if 'vavilov_score' in overflow[0] and overflow[0]['vavilov_score'] is not None:
         other_entry['vavilov_score'] = float(np.mean([x['vavilov_score'] for x in overflow]))
         other_entry['tmrca_score'] = float(np.mean([x['tmrca_score'] for x in overflow]))
     if 'actual_branches' in overflow[0] and overflow[0]['actual_branches'] is not None:
         other_entry['actual_branches'] = float(np.mean([x['actual_branches'] for x in overflow]))
+    if 'coverage' in overflow[0] and overflow[0]['coverage'] is not None:
+        other_entry['coverage'] = float(np.mean([x['coverage'] for x in overflow]))
+    if 'target_coverage' in overflow[0] and overflow[0]['target_coverage'] is not None:
+        other_entry['target_coverage'] = overflow[0]['target_coverage']
     if 'rarefaction_n' in overflow[0] and overflow[0]['rarefaction_n'] is not None:
-        other_entry['rarefaction_n'] = overflow[0]['rarefaction_n']
+        other_entry['rarefaction_n'] = float(np.mean([x['rarefaction_n'] for x in overflow]))
     if 'expected_s' in overflow[0] and overflow[0]['expected_s'] is not None:
         other_entry['expected_s'] = float(np.mean([x['expected_s'] for x in overflow]))
     if 'expected_s_var' in overflow[0] and overflow[0]['expected_s_var'] is not None:

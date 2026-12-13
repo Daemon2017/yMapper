@@ -76,9 +76,9 @@ function updateUncheckedList(i, action) {
     drawLayers(dataList, action, caption, isGrouped);
 }
 
-function createGradientList(fullPalette) {
+function createGradientList(fullPalette, itemsCount = colorBoxesNumber) {
     let gradientList = [];
-    let totalItems = colorBoxesNumber;
+    let totalItems = itemsCount;
     let paletteSize = fullPalette.length;
     for (let i = 0; i < totalItems; i++) {
         let colorIndex = totalItems > 1 ? Math.floor(i * (paletteSize - 1) / (totalItems - 1)) : 0;
@@ -97,8 +97,8 @@ function createGradientList(fullPalette) {
 }
 
 function drawLayers(dataList, action, caption, isGrouped) {
-    colorBoxesNumber = dataList.length
-    let colorBoxesInnerHtml = ``;
+    colorBoxesNumber = dataList.length;
+    let colorBoxesInnerHtml = colorBoxesNumber > 0 ? `<span>Hide/show:</span>` : ``;
     for (let i = 0; i < colorBoxesNumber; i++) {
         colorBoxesInnerHtml +=
             `<span class="colorBox tooltip" id="colorBox${i}" data-tooltip="${dataList[i][caption]}">
@@ -110,43 +110,80 @@ function drawLayers(dataList, action, caption, isGrouped) {
     document.getElementById(BOXES_ELEMENT_ID).innerHTML = colorBoxesInnerHtml;
 
     const basePalette = isGrouped ? PALETTE_GROUP : PALETTE_SNPS;
-    const gradientValues = createGradientList(basePalette);
+    const validItemsCount = dataList.filter(item => item.level !== 'Insufficient data').length;
+    const gradientValues = createGradientList(basePalette, Math.max(1, validItemsCount));
 
     hexagonsGroup.clearLayers();
     pointsGroup.clearLayers();
+    let validColorIdx = 0;
     dataList.forEach((data, i) => {
+        const isInsufficient = (data.level === 'Insufficient data');
+        const hexColor = isInsufficient ? '#808080' : gradientValues[validColorIdx][9];
+        if (!isInsufficient) {
+            validColorIdx++;
+        }
         if (!uncheckedSnpsList.includes(i)) {
-            let hexColor = gradientValues[i][9];
             data['centroids'].forEach(h3Index => {
                 let tooltipText = '';
                 if (action === 'Homeland') {
                     const levelDisplay = typeof data.level === 'number' ? `${data.level.toFixed(2)}%` : data.level;
                     const factDisplay = Number.isInteger(data.actual_branches) ? data.actual_branches : data.actual_branches.toFixed(1);
-                    const rarefactionLine = (data.rarefaction_n !== undefined && data.rarefaction_n !== null) ? `<b>Rarefaction (n):</b> ${data.rarefaction_n}<br/>` : '';
-                    const stdStr = (data.expected_s_std !== undefined && data.expected_s_std !== null) ? ` ± ${data.expected_s_std.toFixed(2)}` : '';
-                    const expectedLine = (data.expected_s !== undefined && data.expected_s !== null) ? `<b>Branches (Expected):</b> ${data.expected_s.toFixed(2)}${stdStr}<br/>` : '';
-                    tooltipText = `
-                        <b>Level:</b> ${levelDisplay}<br/>
-                        <b>Vavilov Score:</b> ${data.vavilov_score.toFixed(2)}<br/>
-                        <b>TMRCA Score:</b> ${data.tmrca_score.toFixed(2)}<br/>
-                        ${rarefactionLine}
-                        ${expectedLine}
-                        <b>Branches (Fact):</b> ${factDisplay}<br/>
-                    `;
+                    if (isInsufficient) {
+                        const covStr = (data.coverage !== undefined && data.coverage !== null)
+                            ? `${data.coverage.toFixed(2)}${data.target_coverage ? ` (< ${data.target_coverage.toFixed(2)})` : ''}`
+                            : 'N/A';
+                        tooltipText = `
+                            <b>Level:</b> ${levelDisplay}<br/>
+                            <b>Coverage (Ĉ):</b> ${covStr}<br/>
+                            <b>Branches (Fact):</b> ${factDisplay}<br/>
+                        `;
+                    } else {
+                        const vavilovLine = (data.vavilov_score !== undefined && data.vavilov_score !== null)
+                            ? `<b>Vavilov Score:</b> ${data.vavilov_score.toFixed(2)}<br/>`
+                            : '';
+                        const tmrcaLine = (data.tmrca_score !== undefined && data.tmrca_score !== null)
+                            ? `<b>TMRCA Score:</b> ${data.tmrca_score.toFixed(2)}<br/>`
+                            : '';
+                        const coverageLine = (data.coverage !== undefined && data.coverage !== null)
+                            ? `<b>Coverage (Ĉ):</b> ${data.coverage.toFixed(2)}<br/>`
+                            : '';
+                        const rarefactionVal = (data.rarefaction_n !== undefined && data.rarefaction_n !== null)
+                            ? (Number.isInteger(data.rarefaction_n) ? data.rarefaction_n : data.rarefaction_n.toFixed(1))
+                            : null;
+                        const rarefactionLine = rarefactionVal !== null
+                            ? `<b>Rarefaction (m):</b> ${rarefactionVal}<br/>`
+                            : '';
+                        const stdStr = (data.expected_s_std !== undefined && data.expected_s_std !== null)
+                            ? ` ± ${data.expected_s_std.toFixed(2)}`
+                            : '';
+                        const expectedLine = (data.expected_s !== undefined && data.expected_s !== null)
+                            ? `<b>Branches (Expected):</b> ${data.expected_s.toFixed(2)}${stdStr}<br/>`
+                            : '';
+                        tooltipText = `
+                            <b>Level:</b> ${levelDisplay}<br/>
+                            ${vavilovLine}
+                            ${tmrcaLine}
+                            ${coverageLine}
+                            ${rarefactionLine}
+                            ${expectedLine}
+                            <b>Branches (Fact):</b> ${factDisplay}<br/>
+                        `;
+                    }
                 } else {
                     tooltipText = `<b>${caption}:</b> ${data[caption]}`;
                 }
                 drawSingleHex(hexagonsGroup, h3Index, hexColor, tooltipText);
             });
-            const label = document.getElementById(`checkBoxLabel${i}`);
-            if (label) {
-                if (uncheckedSnpsList.includes(i)) {
-                    label.style.backgroundColor = '#ccc';
-                    document.getElementById(`checkBox${i}`).checked = false;
-                } else {
-                    label.style.backgroundColor = hexColor;
-                    document.getElementById(`checkBox${i}`).checked = true;
-                }
+        }
+
+        const label = document.getElementById(`checkBoxLabel${i}`);
+        if (label) {
+            if (uncheckedSnpsList.includes(i)) {
+                label.style.backgroundColor = '#ccc';
+                document.getElementById(`checkBox${i}`).checked = false;
+            } else {
+                label.style.backgroundColor = hexColor;
+                document.getElementById(`checkBox${i}`).checked = true;
             }
         }
     });
