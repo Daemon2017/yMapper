@@ -157,7 +157,7 @@ function drawLayers(dataList, action, caption, isGrouped) {
                             ? ` ± ${data.expected_s_std.toFixed(2)}`
                             : '';
                         const expectedLine = (data.expected_s !== undefined && data.expected_s !== null)
-                            ? `<b>Branches (Expected):</b> ${data.expected_s.toFixed(2)}${stdStr}<br/>`
+                            ? `<b>Branches (Expected ± SD):</b> ${data.expected_s.toFixed(2)}${stdStr}<br/>`
                             : '';
                         tooltipText = `
                             <b>Level:</b> ${levelDisplay}<br/>
